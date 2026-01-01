@@ -1,0 +1,91 @@
+# ========================== Unity 核心忽略项 ==========================
+# Unity 自动生成的项目配置缓存（多人协作易冲突，无需提交）
+Library/
+Temp/
+Obj/
+Logs/
+UserSettings/
+Packages/packages-lock.json  # 可选：若团队需统一包版本，可取消注释（保留lock文件）
+ProjectSettings/ProjectVersion.txt  # 可选：若需固定Unity版本，取消注释
+
+# Unity 编辑器生成的缓存文件
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+
+.history/
+# Unity 构建产物（所有平台的打包输出）
+Build/
+BuildOut/
+Builds/
+bin/
+obj/
+
+# Unity 资源导入缓存（Library已包含，冗余兜底）
+Assets/AssetStoreTools*
+Assets/StreamingAssets/UnityAds/*
+Assets/StreamingAssets/UnityAnalytics/*
+
+# ========================== 系统/编辑器 忽略项 ==========================
+# Windows 系统文件
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# macOS 系统文件
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+ehthumbs_vista.db
+
+# Visual Studio/ Rider 编辑器缓存
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ========================== 自定义忽略项（按需添加） ==========================
+# 1. 本地测试/调试文件
+Assets/TestScenes/  # 若测试场景无需提交
+Assets/DebugAssets/ # 本地调试资源
+*.log
+*.crash
+
+# 2. 第三方插件缓存（部分插件会生成本地缓存）
+Assets/Plugins/SomePlugin/Cache/
+
+# 3. 平台特定构建产物（如需保留某平台，删除对应行）
+Build/Android/
+Build/iOS/
+Build/Windows/
+Build/macOS/
+Build/Linux/
+
+# 4. 自定义工具生成的文件
+Assets/GeneratedCode/  # 代码生成器输出（若无需提交）
