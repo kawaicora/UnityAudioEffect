@@ -128,7 +128,7 @@ public class NAudioFx : MonoBehaviour
     {
         // LoadData();
         fft = new FFT(sampleRate);
-        fft.addWindow = true;
+        fft.windowType = WindowType.HammingWindow;
         fft.is20xLog10 = false;
         fft.zeroPadSize = 4096;
         fft.slidingWindowSize = 1024;
@@ -235,7 +235,7 @@ public class NAudioFx : MonoBehaviour
     {
         if (asio != null)
         {   //不会卡线程 异步获取数据 不连续在FFT之前
-            fft.OnDataRecevice(asio.inputBuffer);
+            fft.OnDataRecevice(asio.InputBuffer);
         }
         UpdateBoxFFTEx();
         // DrawVectorscope();
