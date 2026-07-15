@@ -455,6 +455,7 @@ namespace AudioManager
 
             // In-place FFT
             CalculateFFT(data);
+            
         }
 
         // Helper to convert complex to decibels/magnitude directly into existing array
@@ -463,7 +464,8 @@ namespace AudioManager
             int N = output.Length; // spectrum length (usually half of FFT)
             for (int i = 0; i < N; i++)
             {
-                double mag = fftResult[i].Magnitude;
+                double mag = fftResult[i].Magnitude / fftResult.Length;
+            
                 if (isLog)
                 {
                     if (mag > 0)
@@ -484,7 +486,7 @@ namespace AudioManager
         /// <param name="N">频率点数量。</param>
         /// <param name="fs">采样率。</param>
         /// <returns>频率数组。</returns>
-        public float[] CalculateFrequencies(int N, int fs)
+        private float[] CalculateFrequencies(int N, int fs)
         {
             float[] frequencies = new float[N];
             for (int i = 0; i < N; i++)
@@ -517,7 +519,7 @@ namespace AudioManager
             }
 
             // 2. Prepare Complex Buffers
-            EnsureBuffers(fftSize);
+            EnsureBuffers(fftSize); 
 
             // Copy data to complex buffers
             for (int i = 0; i < fftSize; i++)

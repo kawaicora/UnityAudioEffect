@@ -1,14 +1,15 @@
 
-using UnityEngine;
+using AudioManager;
 using System;
 using System.Collections.Generic;
-using Vector3 = UnityEngine.Vector3;
 using TMPro;
-using AudioManager;
-using UnityEngine.UI;
+using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UI;
+using Vector3 = UnityEngine.Vector3;
 
-public class NAudioMicVisualAudio : MonoBehaviour
+public class NAudioFx : MonoBehaviour
 {
 
     [SerializeField]
@@ -68,7 +69,7 @@ public class NAudioMicVisualAudio : MonoBehaviour
     private FFTData fftData;
     bool isShowDiveceSelectBox = true;
     int fftSize; // FFT长度必须是2的幂
-    private List<GameObject> FFTInstanceArr = new List<GameObject>();
+    private List<GameObject> fftBoxList = new List<GameObject>();
 
     float lastRadius;
 
@@ -120,25 +121,17 @@ public class NAudioMicVisualAudio : MonoBehaviour
             PlayerPrefs.SetFloat("scopeRadius", scopeRadius);
         }
 
-        if (_scopePointCount > 0)
-        {
-            scopePointCount = _scopePointCount;
-        }
-        else
-        {
-            PlayerPrefs.SetInt("scopePointCount", scopePointCount);
-        }
 
         PlayerPrefs.Save();
     }
     private void Awake()
     {
-        LoadData();
+        // LoadData();
         fft = new FFT(sampleRate);
         fft.addWindow = true;
-        fft.is20xLog10 = true;
+        fft.is20xLog10 = false;
         fft.zeroPadSize = 4096;
-        fft.slidingWindowSize = 4096;
+        fft.slidingWindowSize = 1024;
         fft.fillDataType = FFT.FillDataType.SILDINGWINDOW_AND_ZEROPAD;
         fftData.spectrum = new float[fftSize];
         fftData.frequency = new float[fftSize];
@@ -233,7 +226,7 @@ public class NAudioMicVisualAudio : MonoBehaviour
             GameObject fftInstance = Instantiate(_prefab, startPointTransform);
             fftInstance.transform.localScale = new Vector3(boxSize, boxSize, boxSize);
             // 将fftInstance添加到数组中
-            FFTInstanceArr.Add(fftInstance);
+            fftBoxList.Add(fftInstance);
         }
     }
 
@@ -244,8 +237,8 @@ public class NAudioMicVisualAudio : MonoBehaviour
         {   //不会卡线程 异步获取数据 不连续在FFT之前
             fft.OnDataRecevice(asio.inputBuffer);
         }
-        UpdateBoxFFT();
-        DrawVectorscope();
+        UpdateBoxFFTEx();
+        // DrawVectorscope();
         if (Input.GetKeyDown(KeyCode.Space)) ToggleDeviceSelectBox(); //显示隐藏菜单
         if (Input.GetKeyDown(KeyCode.Z))
         {
@@ -320,25 +313,86 @@ public class NAudioMicVisualAudio : MonoBehaviour
             PlayerPrefs.SetFloat("scopeRadius", scopeRadius);
             PlayerPrefs.Save();
         }
-        else if (Input.GetKeyDown(KeyCode.D))
-        {
-            if (scopePointCount <= 0)
-            {
-                return;
-            }
-            scopePointCount -= 1;
-            PlayerPrefs.SetInt("scopePointCount", scopePointCount);
-            PlayerPrefs.Save();
-        }
-        else if (Input.GetKeyDown(KeyCode.F))
-        {
-            scopePointCount += 1;
-            PlayerPrefs.SetInt("scopePointCount", scopePointCount);
-            PlayerPrefs.Save();
-        }
+        //else if (Input.GetKeyDown(KeyCode.D))
+        //{
+        //    if (scopePointCount <= 0)
+        //    {
+        //        return;
+        //    }
+        //    scopePointCount -= 1;
+        //    PlayerPrefs.SetInt("scopePointCount", scopePointCount);
+        //    PlayerPrefs.Save();
+        //}
+        //else if (Input.GetKeyDown(KeyCode.F))
+        //{
+        //    scopePointCount += 1;
+        //    PlayerPrefs.SetInt("scopePointCount", scopePointCount);
+        //    PlayerPrefs.Save();
+        //}
 
     }
+    private void UpdateBoxFFTEx()
+    {
+        if (fft.spectrumData.frequencies == null || fft.spectrumData.amplitudesLeft == null || fft.spectrumData.amplitudesRight == null) return;
 
+        float mixerPower = (fft.spectrumData.volumeLeft + fft.spectrumData.volumeRight) / 2 * radiusStrong;
+        lastRadius = radius + mixerPower;
+        startPointTransform = gameObject.transform;
+
+ 
+        // 2. Generate Upsampled Data List
+        // Respect fftCountRate
+        int rawLimit = (int)(fft.spectrumData.frequencies.Length * ((float)fftCountRate / 100f));
+        List<float> displayData = new List<float>();
+
+
+        // We combine Left and Right into one sequence
+        // Left Channel
+        AddChannelData(displayData, fft.spectrumData.amplitudesLeft, fft.spectrumData.frequencies, rawLimit);
+
+        // Right Channel
+        AddChannelData(displayData, fft.spectrumData.amplitudesRight, fft.spectrumData.frequencies, rawLimit);
+        // 3. Init Boxes
+        if (fftBoxList.Count != displayData.Count)
+        {
+            if (fftBoxList.Count > 0)
+            {
+                for (int i = 0; i < fftBoxList.Count; i++)
+                {
+                    Destroy(fftBoxList[i]);
+                }
+                fftBoxList.Clear();
+            }
+            InitFFTBox(displayData.Count);
+        }
+
+        // 4. Update Boxes
+        for (int i = 0; i < displayData.Count; i++)
+        {
+            float angle = i * (2 * Mathf.PI / displayData.Count);
+            float x = Mathf.Cos(angle) * lastRadius;
+            float y = Mathf.Sin(angle) * lastRadius;
+
+            fftBoxList[i].transform.position = startPointTransform.position + new Vector3(x, y, 0);
+
+            float rawVal = displayData[i] * strength;
+            float curVal = baseValue + rawVal;
+
+            fftBoxList[i].transform.localScale = new Vector3(boxSize, curVal, boxSize);
+            fftBoxList[i].transform.LookAt(startPointTransform);
+            fftBoxList[i].transform.Rotate(new Vector3(90, 0, 0));
+
+            float normalizedValue = Mathf.Clamp01((curVal - baseValue) / (1 - baseValue));
+            Color emissionColor = boxColorGradient.Evaluate(normalizedValue);
+
+            Renderer renderer = fftBoxList[i].GetComponent<Renderer>();
+            if (renderer != null && renderer.material != null)
+            {
+                renderer.material.EnableKeyword("_EMISSION");
+                renderer.material.SetColor("_EmissionColor", emissionColor);
+            }
+        }
+    }
 
     private void UpdateBoxFFT()
     {
@@ -376,25 +430,25 @@ public class NAudioMicVisualAudio : MonoBehaviour
         int rawLimit = (int)(fft.spectrumData.frequencies.Length * ((float)fftCountRate / 100f));
         List<float> displayData = new List<float>();
 
-        // We combine Left and Right into one sequence
-        // Left Channel
+        //// We combine Left and Right into one sequence
+        //// Left Channel
         AddChannelData(displayData, fft.spectrumData.amplitudesLeft, fft.spectrumData.frequencies, rawLimit, splineLeft, 500f, hzPerBin);
 
-        // Right Channel
+        //// Right Channel
         AddChannelData(displayData, fft.spectrumData.amplitudesRight, fft.spectrumData.frequencies, rawLimit, splineRight, 500f, hzPerBin);
 
         fftSize = displayData.Count;
 
         // 3. Init Boxes
-        if (FFTInstanceArr.Count != fftSize)
+        if (fftBoxList.Count != fftSize)
         {
-            if (FFTInstanceArr.Count > 0)
+            if (fftBoxList.Count > 0)
             {
-                for (int i = 0; i < FFTInstanceArr.Count; i++)
+                for (int i = 0; i < fftBoxList.Count; i++)
                 {
-                    Destroy(FFTInstanceArr[i]);
+                    Destroy(fftBoxList[i]);
                 }
-                FFTInstanceArr.Clear();
+                fftBoxList.Clear();
             }
             InitFFTBox(fftSize);
         }
@@ -406,19 +460,19 @@ public class NAudioMicVisualAudio : MonoBehaviour
             float x = Mathf.Cos(angle) * lastRadius;
             float y = Mathf.Sin(angle) * lastRadius;
 
-            FFTInstanceArr[i].transform.position = startPointTransform.position + new Vector3(x, y, 0);
+            fftBoxList[i].transform.position = startPointTransform.position + new Vector3(x, y, 0);
 
             float rawVal = displayData[i] * strength;
             float curVal = baseValue + rawVal;
 
-            FFTInstanceArr[i].transform.localScale = new Vector3(boxSize, curVal, boxSize);
-            FFTInstanceArr[i].transform.LookAt(startPointTransform);
-            FFTInstanceArr[i].transform.Rotate(new Vector3(90, 0, 0));
+            fftBoxList[i].transform.localScale = new Vector3(boxSize, curVal, boxSize);
+            fftBoxList[i].transform.LookAt(startPointTransform);
+            fftBoxList[i].transform.Rotate(new Vector3(90, 0, 0));
 
             float normalizedValue = Mathf.Clamp01((curVal - baseValue) / (1 - baseValue));
             Color emissionColor = boxColorGradient.Evaluate(normalizedValue);
 
-            Renderer renderer = FFTInstanceArr[i].GetComponent<Renderer>();
+            Renderer renderer = fftBoxList[i].GetComponent<Renderer>();
             if (renderer != null && renderer.material != null)
             {
                 renderer.material.EnableKeyword("_EMISSION");
@@ -427,7 +481,7 @@ public class NAudioMicVisualAudio : MonoBehaviour
         }
     }
 
-    private void AddChannelData(List<float> list, float[] amplitudes, float[] frequencies, int limit, CubicSpline spline, float cutoffHz, float hzPerBin)
+    private void AddChannelData(List<float> list, float[] amplitudes, float[] frequencies, int limit, CubicSpline spline = null, float cutoffHz = 0, float hzPerBin=0)
     {
         for (int i = 0; i < limit; i++)
         {
@@ -452,85 +506,175 @@ public class NAudioMicVisualAudio : MonoBehaviour
         }
     }
 
+    ////***************************
+    //// ========== 矢量示波器核心参数（专业配置） ==========
+    //[Header("矢量示波器（原生完整圆形）")]
+    //[SerializeField] private LineRenderer vectorscopeLine; // 拖拽赋值
+    //[SerializeField] private float scopeRadius = 1f; // 示波器半径
+    ///*[SerializeField] */private int scopePointCount = 1024; // 点数量（越多越密集）
+    ////[SerializeField] private float scopePointSize = 0.01f; // 点大小
+
+    //private bool isInitVectorscope = false;
+
+    //// ========== 初始化矢量示波器（原生完整圆形） ==========
+    //private void InitVectorscope()
+    //{
+    //    if (vectorscopeLine == null) return;
+
+    //    // 初始化LineRenderer为完整圆形所需的点数
+    //    vectorscopeLine.positionCount = scopePointCount;
+    //    vectorscopeLine.widthMultiplier = 0.05f;
+    //    //vectorscopeLine.material = new Material(Shader.Find("Unlit/Color"));
+    //    //vectorscopeLine.material.color = scopeColor;
+    //    vectorscopeLine.useWorldSpace = false; // 局部坐标（中心在物体原点）
+    //    vectorscopeLine.loop = true; // 非闭合线（原生矢量示波器是离散点连成的线）
+    //                                  //vectorscopeLine.startColor = scopeColor;
+    //                                  //vectorscopeLine.endColor = scopeColor;
+    //    isInitVectorscope = true;
+    //}
+
+    //// ========== 绘制原生完整圆形矢量示波器（匹配专业设备） ==========
+    //private void DrawVectorscope()
+    //{
+    //    // 初始化检查
+    //    if (!isInitVectorscope) InitVectorscope();
+    //    if (!isInitVectorscope || fft.spectrumData.buffer == null || fft.spectrumData.buffer.Length < 2) return;
+
+    //    // 1. 拆分原始左右声道采样（原生数据，不做任何运算）
+    //    int channelCount = 2;
+    //    int sampleCount = fft.spectrumData.buffer.Length / channelCount;
+    //    float[] leftChannel = new float[sampleCount];
+    //    float[] rightChannel = new float[sampleCount];
+
+    //    for (int i = 0; i < sampleCount; i++)
+    //    {
+    //        leftChannel[i] = fft.spectrumData.buffer[i * channelCount];     // 左声道原始采样
+    //        rightChannel[i] = fft.spectrumData.buffer[i * channelCount + 1]; // 右声道原始采样
+    //    }
+
+    //    // 2. 计算采样步长（均匀取点，避免数据量过大）
+    //    int step = Mathf.Max(1, sampleCount / scopePointCount);
+
+    //    // 3. 绘制原生完整圆形矢量点（专业公式）
+    //    for (int i = 0; i < scopePointCount; i++)
+    //    {
+    //        // 确保采样索引不越界
+    //        int sampleIndex = i * step;
+    //        sampleIndex = Mathf.Clamp(sampleIndex, 0, sampleCount - 1);
+
+    //        // 原生矢量示波器公式：X=右声道，Y=左声道（直接映射，无额外运算）
+    //        float x = rightChannel[sampleIndex] * scopeRadius; // 横向轴=右声道
+    //        float y = leftChannel[sampleIndex] * scopeRadius;  // 纵向轴=左声道
+
+    //        // 限制坐标在圆形范围内（可选，防止超出示波器边界）
+    //        //x = Mathf.Clamp(x, -scopeRadius, scopeRadius);
+    //        //y = Mathf.Clamp(y, -scopeRadius, scopeRadius);
+
+    //        // 设置点位置（局部坐标，中心在物体原点）
+    //        vectorscopeLine.SetPosition(i, new Vector3(x, y, 0.5f));
+    //    }
+    //    // 使用渐变映射表获取颜色
+    //    float normalizedValue = Mathf.Clamp01((fft.spectrumData.volumeLeft + fft.spectrumData.volumeRight) / 2);
+    //    Color emissionColor = lineColorGradient.Evaluate(normalizedValue);
+
+    //    if (vectorscopeLine != null)
+    //    {
+    //        // 启用材质的发光属性
+    //        vectorscopeLine.material.EnableKeyword("_EMISSION");
+
+    //        // 设置发射颜色
+    //        vectorscopeLine.material.SetColor("_EmissionColor", emissionColor);
+    //        vectorscopeLine.material.SetColor("_FresnelColor", emissionColor);
+    //    }
+    //}
+    // ========== 绘制 3D 环形矢量示波器（立体圆环版） ==========
     //***************************
     // ========== 矢量示波器核心参数（专业配置） ==========
-    [Header("矢量示波器（原生完整圆形）")]
-    [SerializeField] private LineRenderer vectorscopeLine; // 拖拽赋值
-    [SerializeField] private float scopeRadius = 1f; // 示波器半径
-    [SerializeField] private int scopePointCount = 500; // 点数量（越多越密集）
-    [SerializeField] private float scopePointSize = 0.01f; // 点大小
+    [Header("矢量示波器（3D 旋转环绕版）")]
+    [SerializeField] private LineRenderer vectorscopeLine;
+    [SerializeField] private float scopeRadius = 1f;       // 矢量点强度
+    [SerializeField] private float circleRadius = 2f;      // 3D 圆环半径
+    [SerializeField] private int scopePointCount = 1024;
+    [SerializeField] private float lineWidth = 0.05f;
 
-    private bool isInitVectorscope = false;
+    private int _sampleCount;
+    private float[] _leftChannel;
+    private float[] _rightChannel;
+    private bool _isVectorscopeReady;
 
-    // ========== 初始化矢量示波器（原生完整圆形） ==========
+    // ========== 初始化矢量示波器 ==========
     private void InitVectorscope()
     {
-        if (vectorscopeLine == null) return;
+        if (vectorscopeLine == null)
+        {
+            Debug.LogWarning("vectorscopeLine 未赋值");
+            _isVectorscopeReady = false;
+            return;
+        }
 
-        // 初始化LineRenderer为完整圆形所需的点数
         vectorscopeLine.positionCount = scopePointCount;
-        vectorscopeLine.widthMultiplier = scopePointSize;
-        //vectorscopeLine.material = new Material(Shader.Find("Unlit/Color"));
-        //vectorscopeLine.material.color = scopeColor;
-        vectorscopeLine.useWorldSpace = false; // 局部坐标（中心在物体原点）
-        vectorscopeLine.loop = false; // 非闭合线（原生矢量示波器是离散点连成的线）
-                                      //vectorscopeLine.startColor = scopeColor;
-                                      //vectorscopeLine.endColor = scopeColor;
-        isInitVectorscope = true;
+        vectorscopeLine.widthMultiplier = lineWidth;
+        vectorscopeLine.useWorldSpace = false;
+        vectorscopeLine.loop = true;
+        _isVectorscopeReady = true;
     }
 
-    // ========== 绘制原生完整圆形矢量示波器（匹配专业设备） ==========
+    // ========== 3D 旋转环绕矢量示波器 ==========
     private void DrawVectorscope()
     {
-        // 初始化检查
-        if (!isInitVectorscope) InitVectorscope();
-        if (!isInitVectorscope || fft.spectrumData.buffer == null || fft.spectrumData.buffer.Length < 2) return;
+        if (!_isVectorscopeReady) InitVectorscope();
+        if (!_isVectorscopeReady || fft?.spectrumData.buffer == null || fft.spectrumData.buffer.Length < 2)
+            return;
 
-        // 1. 拆分原始左右声道采样（原生数据，不做任何运算）
         int channelCount = 2;
-        int sampleCount = fft.spectrumData.buffer.Length / channelCount;
-        float[] leftChannel = new float[sampleCount];
-        float[] rightChannel = new float[sampleCount];
+        int newSampleCount = fft.spectrumData.buffer.Length / channelCount;
 
-        for (int i = 0; i < sampleCount; i++)
+        if (_leftChannel == null || _rightChannel == null || _sampleCount != newSampleCount)
         {
-            leftChannel[i] = fft.spectrumData.buffer[i * channelCount];     // 左声道原始采样
-            rightChannel[i] = fft.spectrumData.buffer[i * channelCount + 1]; // 右声道原始采样
+            _sampleCount = newSampleCount;
+            _leftChannel = new float[_sampleCount];
+            _rightChannel = new float[_sampleCount];
         }
 
-        // 2. 计算采样步长（均匀取点，避免数据量过大）
-        int step = Mathf.Max(1, sampleCount / scopePointCount);
+        for (int i = 0; i < _sampleCount; i++)
+        {
+            _leftChannel[i] = fft.spectrumData.buffer[i * channelCount];
+            _rightChannel[i] = fft.spectrumData.buffer[i * channelCount + 1];
+        }
 
-        // 3. 绘制原生完整圆形矢量点（专业公式）
+        int step = Mathf.Max(1, _sampleCount / scopePointCount);
+        float angleStep = 2 * Mathf.PI / scopePointCount;
+
+        // 核心：每个点 → 旋转一圈 → 形成 3D 圆环
         for (int i = 0; i < scopePointCount; i++)
         {
-            // 确保采样索引不越界
-            int sampleIndex = i * step;
-            sampleIndex = Mathf.Clamp(sampleIndex, 0, sampleCount - 1);
+            int sampleIndex = Mathf.Clamp(i * step, 0, _sampleCount - 1);
 
-            // 原生矢量示波器公式：X=右声道，Y=左声道（直接映射，无额外运算）
-            float x = rightChannel[sampleIndex] * scopeRadius; // 横向轴=右声道
-            float y = leftChannel[sampleIndex] * scopeRadius;  // 纵向轴=左声道
+            // 矢量示波器原始数据
+            float vectorX = _rightChannel[sampleIndex] * scopeRadius;
+            float vectorY = _leftChannel[sampleIndex] * scopeRadius;
 
-            // 限制坐标在圆形范围内（可选，防止超出示波器边界）
-            x = Mathf.Clamp(x, -scopeRadius, scopeRadius);
-            y = Mathf.Clamp(y, -scopeRadius, scopeRadius);
+            // 3D 环绕角度
+            float angle = i * angleStep;
 
-            // 设置点位置（局部坐标，中心在物体原点）
-            vectorscopeLine.SetPosition(i, new Vector3(x, y, 0.5f));
+            // ===================== 真正 3D 核心 =====================
+            float x = (circleRadius + vectorX) * Mathf.Cos(angle);
+            float y = vectorY;
+            float z = (circleRadius + vectorX) * Mathf.Sin(angle);
+
+            vectorscopeLine.SetPosition(i, new Vector3(x, y, z));
         }
-        // 使用渐变映射表获取颜色
-        float normalizedValue = Mathf.Clamp01((fft.spectrumData.volumeLeft + fft.spectrumData.volumeRight) / 2);
-        Color emissionColor = lineColorGradient.Evaluate(normalizedValue);
+
+        // 颜色发光
+        float avgVolume = Mathf.Clamp01((fft.spectrumData.volumeLeft + fft.spectrumData.volumeRight) * 0.5f);
+        Color emissionColor = lineColorGradient.Evaluate(avgVolume);
 
         if (vectorscopeLine != null)
         {
-            // 启用材质的发光属性
-            vectorscopeLine.material.EnableKeyword("_EMISSION");
-
-            // 设置发射颜色
-            vectorscopeLine.material.SetColor("_EmissionColor", emissionColor);
-            vectorscopeLine.material.SetColor("_FresnelColor", emissionColor);
+            var mat = vectorscopeLine.material;
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emissionColor);
+            mat.SetColor("_FresnelColor", emissionColor);
         }
     }
     public void Stop()
